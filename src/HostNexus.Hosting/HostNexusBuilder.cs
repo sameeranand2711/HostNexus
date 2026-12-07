@@ -64,6 +64,7 @@ public sealed class HostNexusBuilder
     internal void Build()
     {
         ApplyConfiguration();
+        ValidateUnsupportedSettings();
 
         var planner = new CompositionPlanner();
         var plan = planner.CreatePlan(_registrations);
@@ -86,6 +87,69 @@ public sealed class HostNexusBuilder
         _services.AddHostedService<ModuleLifecycleCoordinator>();
 
         ExecuteModuleRegistrations(plan);
+    }
+
+    private void ValidateUnsupportedSettings()
+    {
+        var options = _configuration.GetSection("HostNexus").Get<HostNexusOptions>() ?? new HostNexusOptions();
+
+        foreach (var registration in _registrations.Where(r => r.Enabled))
+        {
+            var descriptor = registration.Descriptor;
+            var moduleId = descriptor.Identity.Id;
+
+            // Check for unsupported capability filters
+            foreach (var requiredCapability in descriptor.RequiredCapabilities)
+            {
+                if (requiredCapability.Filters.Count > 0)
+                {
+                    throw new ModuleCompositionException(
+                        $"Module '{moduleId}' requires capability '{requiredCapability.CapabilityId}' with filters, " +
+                        $"but capability filtering is not supported in v1.0. " +
+                        $"Remove the filters or wait for v1.1.0.");
+                }
+            }
+
+            // Check configuration for this module
+            if (options.Modules.TryGetValue(moduleId, out var moduleOptions))
+            {
+                // Check for unsupported remote availability policies
+                if (moduleOptions.AvailabilityPolicy != "RegistrationOnly")
+                {
+                    // Parse to validate it's a known policy
+                    if (!Enum.TryParse<RemoteAvailabilityPolicy>(moduleOptions.AvailabilityPolicy, out var policy))
+                    {
+                        throw new ModuleCompositionException(
+                            $"Module '{moduleId}' specifies unknown availability policy '{moduleOptions.AvailabilityPolicy}'. " +
+                            $"Valid values are: RegistrationOnly, RequiredAtStartup, MonitorOnly.");
+                    }
+
+                    throw new ModuleCompositionException(
+                        $"Module '{moduleId}' specifies availability policy '{moduleOptions.AvailabilityPolicy}', " +
+                        $"but remote availability probing is not supported in v1.0. " +
+                        $"Use 'RegistrationOnly' or wait for v1.1.0.");
+                }
+
+                // Check for explicitly supplied Endpoint (not supported yet)
+                var configSection = _configuration.GetSection($"HostNexus:Modules:{moduleId}");
+                if (configSection.Exists() && configSection.GetSection("Endpoint").Exists() && !string.IsNullOrWhiteSpace(moduleOptions.Endpoint))
+                {
+                    throw new ModuleCompositionException(
+                        $"Module '{moduleId}' specifies Endpoint '{moduleOptions.Endpoint}', " +
+                        $"but remote endpoint configuration is not supported in v1.0. " +
+                        $"Remove the Endpoint setting or wait for v1.1.0.");
+                }
+
+                // Check for explicitly supplied ProbeTimeoutMs (not supported yet)
+                if (configSection.Exists() && configSection.GetSection("ProbeTimeoutMs").Exists())
+                {
+                    throw new ModuleCompositionException(
+                        $"Module '{moduleId}' specifies ProbeTimeoutMs, " +
+                        $"but remote availability probing is not supported in v1.0. " +
+                        $"Remove the ProbeTimeoutMs setting or wait for v1.1.0.");
+                }
+            }
+        }
     }
 
     private void ApplyConfiguration()

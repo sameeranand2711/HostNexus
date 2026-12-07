@@ -36,9 +36,9 @@ public sealed class CompositionPlan
         IReadOnlyDictionary<ModuleIdentity, HostingMode> hostingModes,
         IReadOnlyDictionary<string, ModuleIdentity> capabilityProviders)
     {
-        ExecutionOrder = executionOrder ?? throw new ArgumentNullException(nameof(executionOrder));
-        Descriptors = descriptors ?? throw new ArgumentNullException(nameof(descriptors));
-        HostingModes = hostingModes ?? throw new ArgumentNullException(nameof(hostingModes));
-        CapabilityProviders = capabilityProviders ?? throw new ArgumentNullException(nameof(capabilityProviders));
+        ExecutionOrder = executionOrder?.ToList().AsReadOnly() ?? throw new ArgumentNullException(nameof(executionOrder));
+        Descriptors = descriptors?.ToDictionary(kvp => kvp.Key, kvp => kvp.Value) ?? throw new ArgumentNullException(nameof(descriptors));
+        HostingModes = hostingModes?.ToDictionary(kvp => kvp.Key, kvp => kvp.Value) ?? throw new ArgumentNullException(nameof(hostingModes));
+        CapabilityProviders = capabilityProviders?.ToDictionary(kvp => kvp.Key, kvp => kvp.Value) ?? throw new ArgumentNullException(nameof(capabilityProviders));
     }
 }

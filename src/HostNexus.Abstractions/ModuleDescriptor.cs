@@ -70,10 +70,16 @@ public sealed class ModuleDescriptor
         Name = !string.IsNullOrWhiteSpace(name) ? name : throw new ArgumentException("Name cannot be null or whitespace.", nameof(name));
         Description = description ?? string.Empty;
         Version = version ?? throw new ArgumentNullException(nameof(version));
-        Dependencies = dependencies ?? Array.Empty<ModuleDependency>();
-        ProvidedCapabilities = providedCapabilities ?? Array.Empty<ProvidedCapability>();
-        RequiredCapabilities = requiredCapabilities ?? Array.Empty<RequiredCapability>();
-        SupportedHostingModes = supportedHostingModes ?? new HashSet<HostingMode> { HostingMode.Embedded };
-        Metadata = metadata ?? new Dictionary<string, string>();
+
+        // Create defensive copies to ensure immutability
+        Dependencies = dependencies?.ToArray() ?? Array.Empty<ModuleDependency>();
+        ProvidedCapabilities = providedCapabilities?.ToArray() ?? Array.Empty<ProvidedCapability>();
+        RequiredCapabilities = requiredCapabilities?.ToArray() ?? Array.Empty<RequiredCapability>();
+        SupportedHostingModes = supportedHostingModes != null
+            ? new HashSet<HostingMode>(supportedHostingModes)
+            : new HashSet<HostingMode> { HostingMode.Embedded };
+        Metadata = metadata != null
+            ? new Dictionary<string, string>(metadata)
+            : new Dictionary<string, string>();
     }
 }

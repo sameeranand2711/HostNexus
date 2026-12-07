@@ -14,6 +14,7 @@ internal sealed class ModuleLifecycleCoordinator : IHostedLifecycleService
     private readonly CompositionPlan _plan;
     private readonly IServiceProvider _serviceProvider;
     private readonly ModuleRegistry _registry;
+    private readonly ModuleLifecycleRegistry _lifecycleRegistry;
     private readonly ILogger<ModuleLifecycleCoordinator> _logger;
     private readonly List<ModuleIdentity> _initializedModules = new();
     private readonly List<ModuleIdentity> _startedModules = new();
@@ -23,11 +24,13 @@ internal sealed class ModuleLifecycleCoordinator : IHostedLifecycleService
         CompositionPlan plan,
         IServiceProvider serviceProvider,
         IModuleRegistry registry,
+        ModuleLifecycleRegistry lifecycleRegistry,
         ILogger<ModuleLifecycleCoordinator> logger)
     {
         _plan = plan ?? throw new ArgumentNullException(nameof(plan));
         _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
         _registry = (ModuleRegistry)(registry ?? throw new ArgumentNullException(nameof(registry)));
+        _lifecycleRegistry = lifecycleRegistry ?? throw new ArgumentNullException(nameof(lifecycleRegistry));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -81,13 +84,11 @@ internal sealed class ModuleLifecycleCoordinator : IHostedLifecycleService
 
         _logger.LogInformation("HostNexus: Beginning module shutdown");
 
-        var stoppingCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var stoppingToken = stoppingCts.Token;
-
+        // Use the provided cancellation token, don't substitute our own
         for (int i = _startedModules.Count - 1; i >= 0; i--)
         {
             var identity = _startedModules[i];
-            await StopModuleAsync(identity, stoppingToken);
+            await StopModuleAsync(identity, cancellationToken);
         }
 
         _logger.LogInformation("HostNexus: Module shutdown complete");
@@ -110,15 +111,10 @@ internal sealed class ModuleLifecycleCoordinator : IHostedLifecycleService
             _registry.SetState(identity, ModuleLifecycleState.Initializing);
             _logger.LogInformation("Module {ModuleId}: Initializing", identity);
 
-            var lifecycle = _serviceProvider.GetService<IModuleLifecycle>();
+            var lifecycle = _lifecycleRegistry.GetLifecycle(identity);
             if (lifecycle != null)
             {
-                using var scope = _serviceProvider.CreateScope();
-                var scopedLifecycle = scope.ServiceProvider.GetService<IModuleLifecycle>();
-                if (scopedLifecycle != null)
-                {
-                    await scopedLifecycle.InitializeAsync(cancellationToken);
-                }
+                await lifecycle.InitializeAsync(cancellationToken);
             }
 
             _registry.SetState(identity, ModuleLifecycleState.Initialized);
@@ -141,15 +137,10 @@ internal sealed class ModuleLifecycleCoordinator : IHostedLifecycleService
             _registry.SetState(identity, ModuleLifecycleState.Starting);
             _logger.LogInformation("Module {ModuleId}: Starting", identity);
 
-            var lifecycle = _serviceProvider.GetService<IModuleLifecycle>();
+            var lifecycle = _lifecycleRegistry.GetLifecycle(identity);
             if (lifecycle != null)
             {
-                using var scope = _serviceProvider.CreateScope();
-                var scopedLifecycle = scope.ServiceProvider.GetService<IModuleLifecycle>();
-                if (scopedLifecycle != null)
-                {
-                    await scopedLifecycle.StartAsync(cancellationToken);
-                }
+                await lifecycle.StartAsync(cancellationToken);
             }
 
             _registry.SetState(identity, ModuleLifecycleState.Running);
@@ -172,15 +163,10 @@ internal sealed class ModuleLifecycleCoordinator : IHostedLifecycleService
             _registry.SetState(identity, ModuleLifecycleState.Stopping);
             _logger.LogInformation("Module {ModuleId}: Stopping", identity);
 
-            var lifecycle = _serviceProvider.GetService<IModuleLifecycle>();
+            var lifecycle = _lifecycleRegistry.GetLifecycle(identity);
             if (lifecycle != null)
             {
-                using var scope = _serviceProvider.CreateScope();
-                var scopedLifecycle = scope.ServiceProvider.GetService<IModuleLifecycle>();
-                if (scopedLifecycle != null)
-                {
-                    await scopedLifecycle.StopAsync(cancellationToken);
-                }
+                await lifecycle.StopAsync(cancellationToken);
             }
 
             _registry.SetState(identity, ModuleLifecycleState.Stopped);
@@ -188,6 +174,7 @@ internal sealed class ModuleLifecycleCoordinator : IHostedLifecycleService
         }
         catch (Exception ex)
         {
+            _registry.SetState(identity, ModuleLifecycleState.Failed);
             _logger.LogError(ex, "Module {ModuleId}: Error during shutdown (continuing)", identity);
         }
     }
@@ -195,14 +182,46 @@ internal sealed class ModuleLifecycleCoordinator : IHostedLifecycleService
     private async Task CleanupAfterFailureAsync(ModuleIdentity failedModule)
     {
         _startupFailed = true;
-        _logger.LogWarning("HostNexus: Cleaning up after startup failure");
+        _logger.LogWarning("HostNexus: Cleaning up after startup failure in module '{ModuleId}'", failedModule);
 
-        var cleanupCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cleanupCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
+        // Stop all started modules in reverse order
         for (int i = _startedModules.Count - 1; i >= 0; i--)
         {
             var identity = _startedModules[i];
-            await StopModuleAsync(identity, cleanupCts.Token);
+            try
+            {
+                await StopModuleAsync(identity, cleanupCts.Token);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Module {ModuleId}: Error during cleanup stop", identity);
+            }
+        }
+
+        // Clean up initialized but not started modules
+        // These may have allocated resources during initialization
+        var uninitializedModules = _initializedModules.Except(_startedModules).ToList();
+        for (int i = uninitializedModules.Count - 1; i >= 0; i--)
+        {
+            var identity = uninitializedModules[i];
+            try
+            {
+                _logger.LogInformation("Module {ModuleId}: Cleaning up initialized module", identity);
+                var lifecycle = _lifecycleRegistry.GetLifecycle(identity);
+                if (lifecycle != null)
+                {
+                    // Call StopAsync to allow the module to clean up resources allocated during initialization
+                    await lifecycle.StopAsync(cleanupCts.Token);
+                }
+                _registry.SetState(identity, ModuleLifecycleState.Stopped);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Module {ModuleId}: Error during initialization cleanup", identity);
+                _registry.SetState(identity, ModuleLifecycleState.Failed);
+            }
         }
     }
 }

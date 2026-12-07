@@ -1,0 +1,275 @@
+using HostNexus.Abstractions;
+using HostNexus.Hosting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using NuGet.Versioning;
+
+namespace HostNexus.Hosting.Tests;
+
+public class ModuleLifecycleTests
+{
+    [Fact]
+    public async Task TwoModules_ReceiveTheirOwnLifecycleHooks_InCorrectOrder()
+    {
+        // Arrange
+        var executionLog = new List<string>();
+        var moduleA = new TestModule("module-a", "Module A", executionLog);
+        var moduleB = new TestModule("module-b", "Module B", executionLog, dependsOn: "module-a");
+
+        var services = new ServiceCollection();
+        services.AddLogging(); // Add logging services
+        var configuration = new ConfigurationBuilder().Build();
+
+        services.AddHostNexus(configuration, nexus =>
+        {
+            nexus.AddModule(() => moduleA);
+            nexus.AddModule(() => moduleB);
+        });
+
+        var provider = services.BuildServiceProvider();
+        var hostedServices = provider.GetServices<IHostedService>().ToList();
+
+        // Act
+        foreach (var service in hostedServices)
+        {
+            if (service is IHostedLifecycleService lifecycle)
+            {
+                await lifecycle.StartingAsync(CancellationToken.None);
+                await lifecycle.StartAsync(CancellationToken.None);
+            }
+        }
+
+        // Assert - each module gets its own hooks exactly once, in dependency order
+        Assert.Equal(new[]
+        {
+            "module-a:Initialize",
+            "module-b:Initialize",
+            "module-a:Start",
+            "module-b:Start"
+        }, executionLog);
+    }
+
+    [Fact]
+    public async Task IndependentHosts_CanRegisterInSameProcess()
+    {
+        // Arrange
+        var config = new ConfigurationBuilder().Build();
+        var module1 = new TestModule("test-1", "Test 1", new List<string>());
+        var module2 = new TestModule("test-2", "Test 2", new List<string>());
+
+        // Act - create two independent service collections
+        var services1 = new ServiceCollection();
+        services1.AddHostNexus(config, n => n.AddModule(() => module1));
+
+        var services2 = new ServiceCollection();
+        services2.AddHostNexus(config, n => n.AddModule(() => module2));
+
+        // Assert - both should succeed without throwing
+        var provider1 = services1.BuildServiceProvider();
+        var provider2 = services2.BuildServiceProvider();
+
+        Assert.NotNull(provider1);
+        Assert.NotNull(provider2);
+    }
+
+    [Fact]
+    public async Task DuplicateRegistration_InSameCollection_Throws()
+    {
+        // Arrange
+        var config = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+        var module = new TestModule("test", "Test", new List<string>());
+
+        // Act & Assert
+        services.AddHostNexus(config, n => n.AddModule(() => module));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            services.AddHostNexus(config, n => n.AddModule(() => module)));
+    }
+
+    [Fact]
+    public async Task InitializationFailure_TriggersReverseOrderCleanup()
+    {
+        // Arrange
+        var executionLog = new List<string>();
+        var moduleA = new TestModule("module-a", "Module A", executionLog);
+        var moduleB = new FailingModule("module-b", "Module B", executionLog, failDuring: "Initialize");
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var configuration = new ConfigurationBuilder().Build();
+
+        services.AddHostNexus(configuration, nexus =>
+        {
+            nexus.AddModule(() => moduleA);
+            nexus.AddModule(() => moduleB);
+        });
+
+        var provider = services.BuildServiceProvider();
+        var hostedServices = provider.GetServices<IHostedService>().ToList();
+
+        // Act
+        var exception = await Assert.ThrowsAsync<ModuleLifecycleException>(async () =>
+        {
+            foreach (var service in hostedServices)
+            {
+                if (service is IHostedLifecycleService lifecycle)
+                {
+                    await lifecycle.StartingAsync(CancellationToken.None);
+                }
+            }
+        });
+
+        // Assert
+        Assert.Contains("module-b", exception.Message);
+        Assert.Equal("module-b", exception.ModuleIdentity.Id);
+
+        // Module A should have been initialized and then cleaned up
+        Assert.Contains("module-a:Initialize", executionLog);
+        Assert.Contains("module-a:Stop", executionLog);
+    }
+
+    [Fact]
+    public async Task StartupFailure_CleansUpInitializedModules()
+    {
+        // Arrange
+        var executionLog = new List<string>();
+        var moduleA = new TestModule("module-a", "Module A", executionLog);
+        var moduleB = new FailingModule("module-b", "Module B", executionLog, failDuring: "Start");
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var configuration = new ConfigurationBuilder().Build();
+
+        services.AddHostNexus(configuration, nexus =>
+        {
+            nexus.AddModule(() => moduleA);
+            nexus.AddModule(() => moduleB);
+        });
+
+        var provider = services.BuildServiceProvider();
+        var hostedServices = provider.GetServices<IHostedService>().ToList();
+
+        // Act
+        var exception = await Assert.ThrowsAsync<ModuleLifecycleException>(async () =>
+        {
+            foreach (var service in hostedServices)
+            {
+                if (service is IHostedLifecycleService lifecycle)
+                {
+                    await lifecycle.StartingAsync(CancellationToken.None);
+                    await lifecycle.StartAsync(CancellationToken.None);
+                }
+            }
+        });
+
+        // Assert - both modules initialized, A started, then A stopped during cleanup
+        Assert.Contains("module-a:Initialize", executionLog);
+        Assert.Contains("module-b:Initialize", executionLog);
+        Assert.Contains("module-a:Start", executionLog);
+        Assert.Contains("module-a:Stop", executionLog);
+    }
+
+    // Test helper modules
+    private class TestModule : IModule, IModuleLifecycle
+    {
+        private readonly List<string> _log;
+        private readonly string? _dependsOn;
+
+        public TestModule(string id, string name, List<string> log, string? dependsOn = null)
+        {
+            _log = log;
+            _dependsOn = dependsOn;
+
+            var dependencies = dependsOn != null
+                ? new[] { new ModuleDependency(new ModuleIdentity(dependsOn), VersionRange.Parse("[1.0.0,)")) }
+                : Array.Empty<ModuleDependency>();
+
+            Descriptor = new ModuleDescriptor(
+                new ModuleIdentity(id),
+                name,
+                "Test module",
+                new NuGetVersion("1.0.0"),
+                dependencies: dependencies);
+        }
+
+        public ModuleDescriptor Descriptor { get; }
+
+        public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+        {
+            // Register self as lifecycle
+            services.AddSingleton<IModuleLifecycle>(this);
+        }
+
+        public Task InitializeAsync(CancellationToken cancellationToken)
+        {
+            _log.Add($"{Descriptor.Identity.Id}:Initialize");
+            return Task.CompletedTask;
+        }
+
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            _log.Add($"{Descriptor.Identity.Id}:Start");
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            _log.Add($"{Descriptor.Identity.Id}:Stop");
+            return Task.CompletedTask;
+        }
+    }
+
+    private class FailingModule : IModule, IModuleLifecycle
+    {
+        private readonly List<string> _log;
+        private readonly string _failDuring;
+
+        public FailingModule(string id, string name, List<string> log, string failDuring)
+        {
+            _log = log;
+            _failDuring = failDuring;
+
+            Descriptor = new ModuleDescriptor(
+                new ModuleIdentity(id),
+                name,
+                "Failing test module",
+                new NuGetVersion("1.0.0"));
+        }
+
+        public ModuleDescriptor Descriptor { get; }
+
+        public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+        {
+            services.AddSingleton<IModuleLifecycle>(this);
+        }
+
+        public Task InitializeAsync(CancellationToken cancellationToken)
+        {
+            _log.Add($"{Descriptor.Identity.Id}:Initialize");
+            if (_failDuring == "Initialize")
+            {
+                throw new InvalidOperationException($"Module {Descriptor.Identity.Id} failed during initialization");
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            _log.Add($"{Descriptor.Identity.Id}:Start");
+            if (_failDuring == "Start")
+            {
+                throw new InvalidOperationException($"Module {Descriptor.Identity.Id} failed during startup");
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            _log.Add($"{Descriptor.Identity.Id}:Stop");
+            return Task.CompletedTask;
+        }
+    }
+}

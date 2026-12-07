@@ -13,6 +13,7 @@ public sealed class HostNexusBuilder
     private readonly IServiceCollection _services;
     private readonly IConfiguration _configuration;
     private readonly List<ModuleRegistration> _registrations = new();
+    private readonly Dictionary<ModuleIdentity, IModule> _moduleInstances = new();
 
     internal HostNexusBuilder(IServiceCollection services, IConfiguration configuration)
     {
@@ -34,6 +35,7 @@ public sealed class HostNexusBuilder
             (services, config) => module.ConfigureServices(services, config));
 
         _registrations.Add(registration);
+        _moduleInstances[descriptor.Identity] = module;
         return this;
     }
 
@@ -55,6 +57,7 @@ public sealed class HostNexusBuilder
             (services, config) => module.ConfigureServices(services, config));
 
         _registrations.Add(registration);
+        _moduleInstances[descriptor.Identity] = module;
         return this;
     }
 
@@ -67,6 +70,19 @@ public sealed class HostNexusBuilder
 
         _services.AddSingleton(plan);
         _services.AddSingleton<IModuleRegistry, ModuleRegistry>();
+
+        // Create and register the lifecycle registry
+        var lifecycleRegistry = new ModuleLifecycleRegistry();
+        foreach (var identity in plan.ExecutionOrder)
+        {
+            if (_moduleInstances.TryGetValue(identity, out var module))
+            {
+                var lifecycle = module as IModuleLifecycle;
+                lifecycleRegistry.Register(identity, lifecycle);
+            }
+        }
+        _services.AddSingleton(lifecycleRegistry);
+
         _services.AddHostedService<ModuleLifecycleCoordinator>();
 
         ExecuteModuleRegistrations(plan);

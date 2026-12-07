@@ -8,7 +8,7 @@ namespace HostNexus.Hosting;
 /// </summary>
 public static class ServiceCollectionExtensions
 {
-    private static bool _hostNexusRegistered;
+    private const string HostNexusMarkerKey = "__HostNexusRegistered";
 
     /// <summary>
     /// Adds HostNexus module composition and lifecycle management.
@@ -37,12 +37,15 @@ public static class ServiceCollectionExtensions
             throw new ArgumentNullException(nameof(configure));
         }
 
-        if (_hostNexusRegistered)
+        // Check if HostNexus is already registered in this specific service collection
+        // Use a marker service to track registration per collection
+        if (services.Any(d => d.ServiceType == typeof(HostNexusMarker)))
         {
-            throw new InvalidOperationException("HostNexus has already been registered.");
+            throw new InvalidOperationException("HostNexus has already been registered in this service collection.");
         }
 
-        _hostNexusRegistered = true;
+        // Add marker to prevent duplicate registration
+        services.AddSingleton<HostNexusMarker>();
 
         var builder = new HostNexusBuilder(services, configuration);
         configure(builder);
@@ -50,4 +53,9 @@ public static class ServiceCollectionExtensions
 
         return services;
     }
+
+    /// <summary>
+    /// Internal marker type to track HostNexus registration per service collection.
+    /// </summary>
+    private sealed class HostNexusMarker { }
 }

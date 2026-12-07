@@ -47,11 +47,11 @@ jobs:
 
     - name: Test NuGet packages (Ubuntu)
       if: matrix.os == 'ubuntu-latest'
-      run: bash integration/run-package-test.sh
+      run: bash tests/integration/run-package-test.sh
 
     - name: Test NuGet packages (Windows)
       if: matrix.os == 'windows-latest'
-      run: powershell -File integration/run-package-test.ps1
+      run: powershell -File tests/integration/run-package-test.ps1
 
     - name: Upload packages
       uses: actions/upload-artifact@v4

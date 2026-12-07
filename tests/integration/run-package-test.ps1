@@ -1,10 +1,10 @@
 $ErrorActionPreference = "Stop"
 
-Write-Host "Running package-consumer integration test"
+Write-Host "Running PackageConsumer integration test"
 Write-Host "=========================================="
 
-# Change to package-consumer directory
-Set-Location "$PSScriptRoot\package-consumer"
+# Change to PackageConsumer directory
+Set-Location "$PSScriptRoot\PackageConsumer"
 
 # Use a fresh isolated NuGet cache
 $env:NUGET_PACKAGES = "$(Get-Location)\.nuget-cache"

@@ -1,11 +1,11 @@
 #!/bin/bash
 set -e
 
-echo "Running package-consumer integration test"
+echo "Running PackageConsumer integration test"
 echo "=========================================="
 
-# Change to package-consumer directory
-cd "$(dirname "$0")/package-consumer"
+# Change to PackageConsumer directory
+cd "$(dirname "$0")/PackageConsumer"
 
 # Use a fresh isolated NuGet cache
 export NUGET_PACKAGES="$(pwd)/.nuget-cache"

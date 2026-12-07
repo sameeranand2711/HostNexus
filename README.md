@@ -1,16 +1,20 @@
 # HostNexus
 
-HostNexus is a lightweight, opinionated framework for composing modular .NET applications with dependency-aware lifecycle management, capability-based discovery, and flexible hosting modes.
+HostNexus is a lightweight framework for composing modular .NET applications with dependency-aware lifecycle management and flexible hosting modes.
+
+**Status:** Release Candidate 1 (v1.0.0-rc.1) - Core functionality stable, some features documented but not yet implemented. See [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) for details.
 
 ## Overview
 
 HostNexus helps you build modular monoliths and microservices by providing:
 
 - **Dependency-aware composition**: Modules declare dependencies using semantic versioning ranges, and HostNexus resolves and orders them automatically
-- **Lifecycle coordination**: Initialize, start, and stop modules in dependency order with proper error handling
-- **Capability-based discovery**: Modules can provide and consume capabilities, enabling loose coupling
-- **Flexible hosting**: Support for embedded, standalone service, and remote consumer modes
+- **Lifecycle coordination**: Initialize, start, and stop modules in dependency order with proper error handling and cleanup
+- **Capability-based discovery**: Modules can provide and consume capabilities (basic support; filtering planned for v1.1.0)
+- **Flexible hosting**: Support for embedded and remote consumer modes (standalone service hosting planned for v1.2.0)
 - **ASP.NET Core integration**: First-class support for endpoint mapping and diagnostics
+
+**⚠️ Important:** Remote availability probing and capability filtering are defined in the API but not yet functional. See [Known Limitations](KNOWN_LIMITATIONS.md) for workarounds.
 
 ## Installation
 

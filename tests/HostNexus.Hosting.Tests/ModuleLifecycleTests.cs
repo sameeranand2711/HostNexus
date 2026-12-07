@@ -2,6 +2,7 @@ using HostNexus.Abstractions;
 using HostNexus.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NuGet.Versioning;
@@ -318,6 +319,42 @@ public class ModuleLifecycleTests
     }
 
     [Fact]
+    public void FailedRegistration_RollsBackReplacedServices()
+    {
+        // Arrange
+        var config = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+
+        // Add a pre-existing service that the module will replace
+        services.AddSingleton<string>("original value");
+        var originalCount = services.Count;
+        var originalDescriptor = services.First(d => d.ServiceType == typeof(string));
+
+        var replacingModule = new ServiceReplacingThrowingModule("bad", "Bad Module");
+
+        // Act - attempt to register module that replaces service then throws
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            services.AddHostNexus(config, nexus =>
+            {
+                nexus.AddModule(() => replacingModule);
+            });
+        });
+
+        // Assert - original service restored after rollback
+        Assert.Equal(originalCount, services.Count);
+        var restoredDescriptor = services.FirstOrDefault(d => d.ServiceType == typeof(string));
+        Assert.NotNull(restoredDescriptor);
+        Assert.Same(originalDescriptor, restoredDescriptor); // Exact same descriptor restored
+
+        // Build and verify original implementation still present
+        var provider = services.BuildServiceProvider();
+        var value = provider.GetRequiredService<string>();
+        Assert.Equal("original value", value);
+    }
+
+    [Fact]
     public async Task InitializationFailure_CallsStopAsyncOnFailedModule()
     {
         // Arrange
@@ -484,6 +521,30 @@ public class ModuleLifecycleTests
 
             // Then throw
             throw new InvalidOperationException("Bad module ConfigureServices failed");
+        }
+    }
+
+    private class ServiceReplacingThrowingModule : IModule
+    {
+        public ServiceReplacingThrowingModule(string id, string name)
+        {
+            Descriptor = new ModuleDescriptor(
+                new ModuleIdentity(id),
+                name,
+                "Module that replaces services then throws",
+                new NuGetVersion("1.0.0"));
+        }
+
+        public ModuleDescriptor Descriptor { get; }
+
+        public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+        {
+            // Replace an existing service
+            var descriptor = ServiceDescriptor.Singleton<string>("replaced value");
+            services.Replace(descriptor);
+
+            // Then throw
+            throw new InvalidOperationException("Module failed after replacing service");
         }
     }
 }

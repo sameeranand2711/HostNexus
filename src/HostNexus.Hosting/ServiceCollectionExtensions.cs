@@ -44,8 +44,9 @@ public static class ServiceCollectionExtensions
             throw new InvalidOperationException("HostNexus has already been registered in this service collection.");
         }
 
-        // Capture initial state to enable rollback on failure
-        var initialCount = services.Count;
+        // Capture original descriptors to enable full rollback on failure
+        // This handles Replace, RemoveAll, and insertion operations, not just appends
+        var originalDescriptors = new List<ServiceDescriptor>(services);
 
         var builder = new HostNexusBuilder(services, configuration);
 
@@ -59,11 +60,12 @@ public static class ServiceCollectionExtensions
         }
         catch
         {
-            // Rollback: remove all services added during failed registration
-            // This prevents partial registration from polluting subsequent retries
-            while (services.Count > initialCount)
+            // Rollback: restore original service collection state
+            // This handles all mutations (append, replace, remove, insert)
+            services.Clear();
+            foreach (var descriptor in originalDescriptors)
             {
-                services.RemoveAt(services.Count - 1);
+                services.Add(descriptor);
             }
 
             throw;

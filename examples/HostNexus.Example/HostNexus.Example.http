@@ -1,0 +1,6 @@
+@HostNexus.Example_HostAddress = http://localhost:5150
+
+GET {{HostNexus.Example_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

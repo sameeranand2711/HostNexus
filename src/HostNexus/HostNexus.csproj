@@ -1,0 +1,17 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>Aggregate package for HostNexus module composition and lifecycle management.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HostNexus.Abstractions\HostNexus.Abstractions.csproj" />
+    <ProjectReference Include="..\HostNexus.Core\HostNexus.Core.csproj" />
+    <ProjectReference Include="..\HostNexus.Hosting\HostNexus.Hosting.csproj" />
+    <ProjectReference Include="..\HostNexus.AspNetCore\HostNexus.AspNetCore.csproj" />
+  </ItemGroup>
+
+</Project>

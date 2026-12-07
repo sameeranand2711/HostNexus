@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/examples/">
+    <Project Path="examples/HostNexus.Example/HostNexus.Example.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/HostNexus.Abstractions/HostNexus.Abstractions.csproj" />
+    <Project Path="src/HostNexus.AspNetCore/HostNexus.AspNetCore.csproj" />
+    <Project Path="src/HostNexus.Core/HostNexus.Core.csproj" />
+    <Project Path="src/HostNexus.Hosting/HostNexus.Hosting.csproj" />
+    <Project Path="src/HostNexus/HostNexus.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HostNexus.Core.Tests/HostNexus.Core.Tests.csproj" />
+    <Project Path="tests/HostNexus.Hosting.Tests/HostNexus.Hosting.Tests.csproj" />
+  </Folder>
+</Solution>

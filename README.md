@@ -2,7 +2,7 @@
 
 HostNexus is a lightweight framework for composing modular .NET applications with dependency-aware lifecycle management and flexible hosting modes.
 
-**Status:** Release Candidate 1 (v1.0.0-rc.1) - Core functionality stable, some features documented but not yet implemented. See [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) for details.
+**Status:** Release Candidate 2 (v1.0.0-rc.2) - Core functionality verified with real IHost integration tests. See [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) and [MODULE_CONTRACT.md](MODULE_CONTRACT.md) for details.
 
 ## Overview
 

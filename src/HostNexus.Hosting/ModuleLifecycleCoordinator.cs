@@ -186,40 +186,48 @@ internal sealed class ModuleLifecycleCoordinator : IHostedLifecycleService
 
         using var cleanupCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        // Stop all started modules in reverse order
-        for (int i = _startedModules.Count - 1; i >= 0; i--)
-        {
-            var identity = _startedModules[i];
-            try
-            {
-                await StopModuleAsync(identity, cleanupCts.Token);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Module {ModuleId}: Error during cleanup stop", identity);
-            }
-        }
+        // Build the complete set of modules needing cleanup in reverse execution order
+        // This includes: started modules, initialized modules, and the failed module itself
+        var modulesToCleanup = new HashSet<ModuleIdentity>();
+        modulesToCleanup.UnionWith(_startedModules);
+        modulesToCleanup.UnionWith(_initializedModules);
+        modulesToCleanup.Add(failedModule); // Include the module that failed
 
-        // Clean up initialized but not started modules
-        // These may have allocated resources during initialization
-        var uninitializedModules = _initializedModules.Except(_startedModules).ToList();
-        for (int i = uninitializedModules.Count - 1; i >= 0; i--)
+        // Clean up in reverse dependency order (reverse of execution order)
+        for (int i = _plan.ExecutionOrder.Count - 1; i >= 0; i--)
         {
-            var identity = uninitializedModules[i];
+            var identity = _plan.ExecutionOrder[i];
+
+            if (!modulesToCleanup.Contains(identity))
+            {
+                continue; // Skip modules that were never touched
+            }
+
             try
             {
-                _logger.LogInformation("Module {ModuleId}: Cleaning up initialized module", identity);
+                var currentState = _registry.GetState(identity);
+
+                // Preserve the failure state if this is the module that failed
+                bool isFailedModule = identity.Equals(failedModule);
+
+                _logger.LogInformation("Module {ModuleId}: Cleaning up (was in state: {State})", identity, currentState);
+
                 var lifecycle = _lifecycleRegistry.GetLifecycle(identity);
                 if (lifecycle != null)
                 {
-                    // Call StopAsync to allow the module to clean up resources allocated during initialization
                     await lifecycle.StopAsync(cleanupCts.Token);
                 }
-                _registry.SetState(identity, ModuleLifecycleState.Stopped);
+
+                // Set final state: preserve Failed for the failed module, otherwise Stopped
+                if (!isFailedModule || currentState != ModuleLifecycleState.Failed)
+                {
+                    _registry.SetState(identity, ModuleLifecycleState.Stopped);
+                }
+                // If it's the failed module already marked Failed, leave it as Failed
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Module {ModuleId}: Error during initialization cleanup", identity);
+                _logger.LogError(ex, "Module {ModuleId}: Error during cleanup", identity);
                 _registry.SetState(identity, ModuleLifecycleState.Failed);
             }
         }

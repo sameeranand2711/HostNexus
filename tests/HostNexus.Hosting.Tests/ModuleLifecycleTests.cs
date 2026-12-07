@@ -170,6 +170,110 @@ public class ModuleLifecycleTests
         Assert.Contains("module-b:Initialize", executionLog);
         Assert.Contains("module-a:Start", executionLog);
         Assert.Contains("module-a:Stop", executionLog);
+
+        // Verify B was also cleaned up even though it failed during startup
+        Assert.Contains("module-b:Stop", executionLog);
+    }
+
+    [Fact]
+    public async Task ThreeModuleDependencyChain_StartupFailure_CleansUpInReverseOrder()
+    {
+        // Arrange: A <- B <- C (C depends on B depends on A)
+        var executionLog = new List<string>();
+        var moduleA = new TestModule("module-a", "Module A", executionLog);
+        var moduleB = new TestModule("module-b", "Module B", executionLog, dependsOn: "module-a");
+        var moduleC = new FailingModule("module-c", "Module C", executionLog, failDuring: "Start", dependsOn: "module-b");
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var configuration = new ConfigurationBuilder().Build();
+
+        services.AddHostNexus(configuration, nexus =>
+        {
+            nexus.AddModule(() => moduleA);
+            nexus.AddModule(() => moduleB);
+            nexus.AddModule(() => moduleC);
+        });
+
+        var provider = services.BuildServiceProvider();
+        var hostedServices = provider.GetServices<IHostedService>().ToList();
+
+        // Act
+        await Assert.ThrowsAsync<ModuleLifecycleException>(async () =>
+        {
+            foreach (var service in hostedServices)
+            {
+                if (service is IHostedLifecycleService lifecycle)
+                {
+                    await lifecycle.StartingAsync(CancellationToken.None);
+                    await lifecycle.StartAsync(CancellationToken.None);
+                }
+            }
+        });
+
+        // Assert - Verify complete sequence
+        var expectedSequence = new[]
+        {
+            "module-a:Initialize",
+            "module-b:Initialize",
+            "module-c:Initialize",
+            "module-a:Start",
+            "module-b:Start",
+            "module-c:Start",  // C starts but then fails
+            // Cleanup in reverse dependency order: C, B, A
+            "module-c:Stop",  // Failed module cleaned up first
+            "module-b:Stop",  // Then its dependency
+            "module-a:Stop"   // Then root dependency
+        };
+
+        Assert.Equal(expectedSequence, executionLog);
+    }
+
+    [Fact]
+    public async Task FailedModule_PreservesFailedStatus_AfterCleanup()
+    {
+        // Arrange
+        var executionLog = new List<string>();
+        var moduleA = new TestModule("module-a", "Module A", executionLog);
+        var moduleB = new FailingModule("module-b", "Module B", executionLog, failDuring: "Start");
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var configuration = new ConfigurationBuilder().Build();
+
+        services.AddHostNexus(configuration, nexus =>
+        {
+            nexus.AddModule(() => moduleA);
+            nexus.AddModule(() => moduleB);
+        });
+
+        var provider = services.BuildServiceProvider();
+        var registry = provider.GetRequiredService<IModuleRegistry>();
+        var hostedServices = provider.GetServices<IHostedService>().ToList();
+
+        // Act
+        try
+        {
+            foreach (var service in hostedServices)
+            {
+                if (service is IHostedLifecycleService lifecycle)
+                {
+                    await lifecycle.StartingAsync(CancellationToken.None);
+                    await lifecycle.StartAsync(CancellationToken.None);
+                }
+            }
+        }
+        catch (ModuleLifecycleException)
+        {
+            // Expected
+        }
+
+        // Assert - module-b should still be marked as Failed, not Stopped
+        var moduleAState = registry.GetState(new ModuleIdentity("module-a"));
+        var moduleBState = registry.GetState(new ModuleIdentity("module-b"));
+
+        Assert.Equal(ModuleLifecycleState.Stopped, moduleAState);
+        Assert.Equal(ModuleLifecycleState.Failed, moduleBState);
     }
 
     // Test helper modules
@@ -226,17 +330,24 @@ public class ModuleLifecycleTests
     {
         private readonly List<string> _log;
         private readonly string _failDuring;
+        private readonly string? _dependsOn;
 
-        public FailingModule(string id, string name, List<string> log, string failDuring)
+        public FailingModule(string id, string name, List<string> log, string failDuring, string? dependsOn = null)
         {
             _log = log;
             _failDuring = failDuring;
+            _dependsOn = dependsOn;
+
+            var dependencies = dependsOn != null
+                ? new[] { new ModuleDependency(new ModuleIdentity(dependsOn), VersionRange.Parse("[1.0.0,)")) }
+                : Array.Empty<ModuleDependency>();
 
             Descriptor = new ModuleDescriptor(
                 new ModuleIdentity(id),
                 name,
                 "Failing test module",
-                new NuGetVersion("1.0.0"));
+                new NuGetVersion("1.0.0"),
+                dependencies: dependencies);
         }
 
         public ModuleDescriptor Descriptor { get; }

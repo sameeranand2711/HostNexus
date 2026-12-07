@@ -44,12 +44,21 @@ public static class ServiceCollectionExtensions
             throw new InvalidOperationException("HostNexus has already been registered in this service collection.");
         }
 
-        // Add marker to prevent duplicate registration
-        services.AddSingleton<HostNexusMarker>();
-
         var builder = new HostNexusBuilder(services, configuration);
-        configure(builder);
-        builder.Build();
+
+        try
+        {
+            configure(builder);
+            builder.Build();
+
+            // Only add marker after successful registration
+            services.AddSingleton<HostNexusMarker>();
+        }
+        catch
+        {
+            // Don't add marker on failure - allow retry
+            throw;
+        }
 
         return services;
     }

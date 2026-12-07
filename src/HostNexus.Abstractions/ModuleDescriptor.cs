@@ -1,4 +1,6 @@
 using NuGet.Versioning;
+using System.Collections.Frozen;
+using System.Collections.ObjectModel;
 
 namespace HostNexus.Abstractions;
 
@@ -45,12 +47,12 @@ public sealed class ModuleDescriptor
     /// <summary>
     /// Gets the supported hosting modes for this module.
     /// </summary>
-    public IReadOnlySet<HostingMode> SupportedHostingModes { get; }
+    public FrozenSet<HostingMode> SupportedHostingModes { get; }
 
     /// <summary>
     /// Gets additional metadata for the module.
     /// </summary>
-    public IReadOnlyDictionary<string, string> Metadata { get; }
+    public FrozenDictionary<string, string> Metadata { get; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ModuleDescriptor"/> class.
@@ -71,15 +73,15 @@ public sealed class ModuleDescriptor
         Description = description ?? string.Empty;
         Version = version ?? throw new ArgumentNullException(nameof(version));
 
-        // Create defensive copies to ensure immutability
-        Dependencies = dependencies?.ToArray() ?? Array.Empty<ModuleDependency>();
-        ProvidedCapabilities = providedCapabilities?.ToArray() ?? Array.Empty<ProvidedCapability>();
-        RequiredCapabilities = requiredCapabilities?.ToArray() ?? Array.Empty<RequiredCapability>();
+        // Create immutable copies to enforce true immutability
+        Dependencies = (dependencies?.ToArray() ?? Array.Empty<ModuleDependency>()).AsReadOnly();
+        ProvidedCapabilities = (providedCapabilities?.ToArray() ?? Array.Empty<ProvidedCapability>()).AsReadOnly();
+        RequiredCapabilities = (requiredCapabilities?.ToArray() ?? Array.Empty<RequiredCapability>()).AsReadOnly();
         SupportedHostingModes = supportedHostingModes != null
-            ? new HashSet<HostingMode>(supportedHostingModes)
-            : new HashSet<HostingMode> { HostingMode.Embedded };
+            ? supportedHostingModes.ToFrozenSet()
+            : new[] { HostingMode.Embedded }.ToFrozenSet();
         Metadata = metadata != null
-            ? new Dictionary<string, string>(metadata)
-            : new Dictionary<string, string>();
+            ? metadata.ToFrozenDictionary()
+            : FrozenDictionary<string, string>.Empty;
     }
 }

@@ -32,7 +32,7 @@ Based on independent review feedback, these are the requirements before recommen
 **Priority:** HIGH  
 **Reviewer:** "The highest-value next tests should build and run a real IHost"
 
-**Tests needed:**
+**Scenarios to verify:**
 - [ ] Successful startup and reverse-order shutdown via `IHost.StartAsync/StopAsync`
 - [ ] Cancellation during initialization
 - [ ] Cancellation during startup  
@@ -43,15 +43,13 @@ Based on independent review feedback, these are the requirements before recommen
 
 **Why:** Current tests invoke lifecycle methods directly. Need to verify coordinator works within hosting system.
 
-**Estimated:** 7 tests
-
 ---
 
 ### 5. Composition Regression Tests
 **Priority:** MEDIUM  
 **Reviewer:** "Protect composition and immutability with regression tests"
 
-**Tests needed:**
+**Scenarios to verify:**
 - [ ] Mutating constructor inputs after creating descriptors
 - [ ] Mutating constructor inputs after creating plans
 - [ ] Attempting mutation through exposed collection interfaces
@@ -64,8 +62,6 @@ Based on independent review feedback, these are the requirements before recommen
 
 **Why:** Implementation improvements deserve tests that prevent accidental reversal.
 
-**Estimated:** 9 tests
-
 ---
 
 ### 6. Explicit Contract Documentation
@@ -73,12 +69,14 @@ Based on independent review feedback, these are the requirements before recommen
 **Reviewer:** "Make the supported v1 contract explicit"
 
 **Document alongside interfaces and quick start:**
-- [ ] Lifecycle hooks execute on module instance (not DI-registered)
-- [ ] `StopAsync` may run after partial initialization
-- [ ] `StopAsync` may run after failed startup
-- [ ] Modules must support cleanup from incomplete states
-- [ ] Cancellation requires cooperation from module implementations
-- [ ] Remote policies and capability filters are non-functional (reject or remove)
+- [x] Lifecycle hooks execute on module instance (not DI-registered)
+- [x] `StopAsync` may run after partial initialization
+- [x] `StopAsync` may run after failed startup
+- [x] Modules must support cleanup from incomplete states
+- [x] Cancellation requires cooperation from module implementations
+- [ ] Remote policies and capability filters - reject unsupported values or remove from v1 API
+
+**Status:** MODULE_CONTRACT.md created with complete contract documentation
 
 **Why:** Users need clear guarantees about what v1 supports.
 
@@ -94,7 +92,7 @@ Based on independent review feedback, these are the requirements before recommen
 - [ ] Replace weather example with real dependent modules
 - [ ] Add LICENSE file
 - [ ] Add portable NuGet configuration
-- [ ] Reconcile older documentation claiming production readiness
+- [ ] ~~Reconcile older documentation claiming production readiness~~ (moved to docs/history/)
 - [ ] Rebuild packages from final tested commit
 
 **Why:** Need reproducible package-consumer check.
@@ -117,15 +115,14 @@ Based on independent review feedback, these are the requirements before recommen
 
 ## Completion Summary
 
-**Current Test Count:** 22 (12 Core + 10 Hosting)
+**Current:** 22 tests (12 Core + 10 Hosting)
 
-**Minimum Required:**
-- Actual host tests: +7 = 29 total
-- Composition regression: +9 = 38 total
-- **Target: ~38 tests minimum**
+**Acceptance criteria are behavior-based, not test-count-based.**
 
-**Reviewer's Guidance:**
-> "My suggested completion criteria are: reliable registration restoration, passing real-host lifecycle tests, composition regression coverage, explicit supported behavior, and a reproducible package-consumer check. Once those are satisfied, a small pilot application will provide stronger evidence of readiness than another increase in test count."
+Reviewer's guidance:
+> "The proposed scenarios are useful; their number is not an acceptance criterion."
+
+Focus on completing the required scenarios, not reaching a specific test count.
 
 ---
 
@@ -161,12 +158,14 @@ After completing above criteria:
 
 ## Timeline Estimate
 
+**Note:** This is a planning estimate, not an acceptance criterion.
+
 - Actual host tests: 1-2 days
 - Composition regression: 1 day
-- Contract documentation: 0.5 day
+- Reject unsupported config: 0.5 day
 - Release workflow: 1 day
 - Pilot application: 1-2 days
 
-**Total:** 4.5-6.5 days of focused work
+**Estimated total:** 4.5-6.5 days of focused work
 
-**After completion:** Genuine v1.0 release candidate suitable for production adoption
+**Completion is determined by passing the required scenarios, not by elapsed time.**

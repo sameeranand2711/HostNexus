@@ -121,6 +121,14 @@ internal sealed class ModuleLifecycleCoordinator : IHostedLifecycleService
             _initializedModules.Add(identity);
             _logger.LogInformation("Module {ModuleId}: Initialized", identity);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Cancellation requested via supplied token - perform cleanup but preserve cancellation
+            _registry.SetState(identity, ModuleLifecycleState.Failed);
+            _logger.LogWarning("Module {ModuleId}: Initialization canceled", identity);
+            await CleanupAfterFailureAsync(identity);
+            throw; // Preserve OperationCanceledException
+        }
         catch (Exception ex)
         {
             _registry.SetState(identity, ModuleLifecycleState.Failed);
@@ -146,6 +154,14 @@ internal sealed class ModuleLifecycleCoordinator : IHostedLifecycleService
             _registry.SetState(identity, ModuleLifecycleState.Running);
             _startedModules.Add(identity);
             _logger.LogInformation("Module {ModuleId}: Running", identity);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Cancellation requested via supplied token - perform cleanup but preserve cancellation
+            _registry.SetState(identity, ModuleLifecycleState.Failed);
+            _logger.LogWarning("Module {ModuleId}: Startup canceled", identity);
+            await CleanupAfterFailureAsync(identity);
+            throw; // Preserve OperationCanceledException
         }
         catch (Exception ex)
         {

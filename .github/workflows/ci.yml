@@ -45,6 +45,14 @@ jobs:
     - name: Pack
       run: dotnet pack HostNexus.slnx --configuration Release --no-build --no-restore --output artifacts/packages
 
+    - name: Test NuGet packages (Ubuntu)
+      if: matrix.os == 'ubuntu-latest'
+      run: bash integration/run-package-test.sh
+
+    - name: Test NuGet packages (Windows)
+      if: matrix.os == 'windows-latest'
+      run: powershell -File integration/run-package-test.ps1
+
     - name: Upload packages
       uses: actions/upload-artifact@v4
       with:

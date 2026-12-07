@@ -9,6 +9,7 @@ TestResults/
 *.snupkg
 artifacts/
 .DS_Store
+.nuget-cache/
 
 # Project management files (belong in parent directory)
 STATUS.md

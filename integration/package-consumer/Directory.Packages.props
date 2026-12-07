@@ -1,0 +1,6 @@
+<Project>
+  <!-- Disable central package management for this isolated test fixture -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

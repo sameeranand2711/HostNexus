@@ -9,3 +9,9 @@ TestResults/
 *.snupkg
 artifacts/
 .DS_Store
+
+# Project management files (belong in parent directory)
+KNOWN_LIMITATIONS.md
+MODULE_CONTRACT.md
+STATUS.md
+V1_COMPLETION_CRITERIA.md

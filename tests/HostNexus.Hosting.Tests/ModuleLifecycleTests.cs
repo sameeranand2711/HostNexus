@@ -547,4 +547,237 @@ public class ModuleLifecycleTests
             throw new InvalidOperationException("Module failed after replacing service");
         }
     }
+
+    // Real IHost Integration Tests
+    // These tests verify behavior with actual IHost instances, not direct lifecycle method invocation
+
+    [Fact]
+    public async Task RealHost_SuccessfulStartupAndShutdown_ExecutesInCorrectOrder()
+    {
+        // Arrange
+        var executionLog = new List<string>();
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddHostNexus(builder.Configuration, nexus =>
+        {
+            nexus.AddModule(() => new LoggingModule("a", executionLog));
+            nexus.AddModule(() => new LoggingModule("b", executionLog, dependsOn: "a"));
+        });
+
+        // Act
+        using var host = builder.Build();
+        await host.StartAsync();
+        await host.StopAsync();
+
+        // Assert
+        Assert.Equal(new[]
+        {
+            "a:init",
+            "b:init",
+            "a:start",
+            "b:start",
+            "b:stop",
+            "a:stop"
+        }, executionLog);
+
+        var registry = host.Services.GetRequiredService<IModuleRegistry>();
+        Assert.Equal(ModuleLifecycleState.Stopped, registry.GetState(new ModuleIdentity("a")));
+        Assert.Equal(ModuleLifecycleState.Stopped, registry.GetState(new ModuleIdentity("b")));
+    }
+
+    [Fact]
+    public async Task RealHost_StartupFailureWithCleanupException_PreservesOriginalException()
+    {
+        // Arrange
+        var executionLog = new List<string>();
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddHostNexus(builder.Configuration, nexus =>
+        {
+            nexus.AddModule(() => new LoggingModule("a", executionLog));
+            nexus.AddModule(() => new LoggingModule("b", executionLog, dependsOn: "a", failStart: true, failStop: true));
+        });
+
+        using var host = builder.Build();
+
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<ModuleLifecycleException>(async () =>
+        {
+            await host.StartAsync();
+        });
+
+        // Original startup exception preserved (not masked by cleanup exception)
+        Assert.Equal("original startup failure", exception.InnerException?.Message);
+
+        // Cleanup executed despite failure
+        Assert.Contains("b:stop", executionLog);
+        Assert.Contains("a:stop", executionLog);
+
+        // States preserved correctly
+        var registry = host.Services.GetRequiredService<IModuleRegistry>();
+        Assert.Equal(ModuleLifecycleState.Failed, registry.GetState(new ModuleIdentity("b")));
+        Assert.Equal(ModuleLifecycleState.Stopped, registry.GetState(new ModuleIdentity("a")));
+    }
+
+    [Fact]
+    public async Task RealHost_InitializationCancellation_TriggersCleanupAndPreservesCancellation()
+    {
+        // Arrange
+        var executionLog = new List<string>();
+        using var cts = new CancellationTokenSource();
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddHostNexus(builder.Configuration, nexus =>
+        {
+            nexus.AddModule(() => new LoggingModule("cancel", executionLog, cancelDuringInit: cts));
+        });
+
+        using var host = builder.Build();
+
+        // Act & Assert
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        {
+            await host.StartAsync(cts.Token);
+        });
+
+        // Cleanup executed
+        Assert.Contains("cancel:stop", executionLog);
+
+        // State reflects cancellation as failure
+        var registry = host.Services.GetRequiredService<IModuleRegistry>();
+        Assert.Equal(ModuleLifecycleState.Failed, registry.GetState(new ModuleIdentity("cancel")));
+    }
+
+    [Fact]
+    public async Task RealHost_ShutdownCancellation_ModulesReceiveCanceledToken()
+    {
+        // Arrange
+        var executionLog = new List<string>();
+        var shutdownTokenReceived = false;
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddHostNexus(builder.Configuration, nexus =>
+        {
+            nexus.AddModule(() => new ShutdownCancellationCheckModule("test", executionLog, token => shutdownTokenReceived = token.IsCancellationRequested));
+        });
+
+        using var host = builder.Build();
+        await host.StartAsync();
+
+        // Act
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        await host.StopAsync(cts.Token);
+
+        // Assert
+        Assert.True(shutdownTokenReceived, "Module should receive canceled token during shutdown");
+        Assert.Contains("test:stop", executionLog);
+    }
+
+    // Helper module for real IHost tests
+    private sealed class LoggingModule : IModule, IModuleLifecycle
+    {
+        private readonly List<string> _log;
+        private readonly bool _failStart;
+        private readonly bool _failStop;
+        private readonly CancellationTokenSource? _cancelDuringInit;
+
+        public ModuleDescriptor Descriptor { get; }
+
+        public LoggingModule(
+            string id,
+            List<string> log,
+            string? dependsOn = null,
+            bool failStart = false,
+            bool failStop = false,
+            CancellationTokenSource? cancelDuringInit = null)
+        {
+            _log = log;
+            _failStart = failStart;
+            _failStop = failStop;
+            _cancelDuringInit = cancelDuringInit;
+
+            var dependencies = dependsOn != null
+                ? new[] { new ModuleDependency(new ModuleIdentity(dependsOn), VersionRange.All) }
+                : Array.Empty<ModuleDependency>();
+
+            Descriptor = new ModuleDescriptor(
+                identity: new ModuleIdentity(id),
+                name: id,
+                description: "Real IHost test module",
+                version: new NuGetVersion("1.0.0"),
+                dependencies: dependencies);
+        }
+
+        public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+        {
+        }
+
+        public Task InitializeAsync(CancellationToken cancellationToken)
+        {
+            _log.Add(Descriptor.Identity.Id + ":init");
+            if (_cancelDuringInit != null)
+            {
+                _cancelDuringInit.Cancel();
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            _log.Add(Descriptor.Identity.Id + ":start");
+            if (_failStart)
+            {
+                throw new InvalidOperationException("original startup failure");
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            _log.Add(Descriptor.Identity.Id + ":stop");
+            if (_failStop)
+            {
+                throw new InvalidOperationException("cleanup failure");
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ShutdownCancellationCheckModule : IModule, IModuleLifecycle
+    {
+        private readonly List<string> _log;
+        private readonly Action<CancellationToken> _onStop;
+
+        public ModuleDescriptor Descriptor { get; }
+
+        public ShutdownCancellationCheckModule(string id, List<string> log, Action<CancellationToken> onStop)
+        {
+            _log = log;
+            _onStop = onStop;
+
+            Descriptor = new ModuleDescriptor(
+                identity: new ModuleIdentity(id),
+                name: id,
+                description: "Shutdown cancellation test module",
+                version: new NuGetVersion("1.0.0"),
+                dependencies: Array.Empty<ModuleDependency>());
+        }
+
+        public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+        {
+        }
+
+        public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            _log.Add(Descriptor.Identity.Id + ":stop");
+            _onStop(cancellationToken);
+            return Task.CompletedTask;
+        }
+    }
 }

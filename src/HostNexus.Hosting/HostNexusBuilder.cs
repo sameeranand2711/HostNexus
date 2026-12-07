@@ -1,4 +1,3 @@
-using System.Linq;
 using HostNexus.Abstractions;
 using HostNexus.Core;
 using Microsoft.Extensions.Configuration;
@@ -81,19 +80,12 @@ public sealed class HostNexusBuilder
             {
                 var lifecycle = module as IModuleLifecycle;
                 lifecycleRegistry.Register(identity, lifecycle);
-
-                // Register module as IEndpointContributor if it implements the interface
-                // Use reflection to avoid circular dependency on HostNexus.AspNetCore
-                var contributorInterface = module.GetType().GetInterfaces()
-                    .FirstOrDefault(i => i.FullName == "HostNexus.AspNetCore.IEndpointContributor");
-
-                if (contributorInterface != null)
-                {
-                    _services.AddSingleton(contributorInterface, module);
-                }
             }
         }
         _services.AddSingleton(lifecycleRegistry);
+
+        // Register module instance provider for endpoint mapping
+        _services.AddSingleton<IModuleInstanceProvider>(new ModuleInstanceProvider(_moduleInstances));
 
         _services.AddHostedService<ModuleLifecycleCoordinator>();
 

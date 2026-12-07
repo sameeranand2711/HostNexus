@@ -16,12 +16,15 @@ if (Test-Path .nuget-cache) {
 
 Write-Host "Restoring packages from local feed..."
 dotnet restore
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Building package consumer..."
 dotnet build --no-restore
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Running package consumer tests..."
 dotnet run --no-build
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host ""
 Write-Host "Package consumer test completed successfully!"

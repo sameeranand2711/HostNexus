@@ -781,4 +781,137 @@ public class CompositionPlannerTests
         Assert.Equal(moduleB, plan.ExecutionOrder[0]);
         Assert.Equal(moduleA, plan.ExecutionOrder[1]);
     }
+
+    // CompositionPlan Direct Construction Immutability Tests
+
+    [Fact]
+    public void CompositionPlan_DirectConstruction_MutatingInputsDoesNotAffectPlan()
+    {
+        // Arrange
+        var moduleA = new ModuleIdentity("module-a");
+        var moduleB = new ModuleIdentity("module-b");
+        var descriptorA = new ModuleDescriptor(moduleA, "A", "Module A", new NuGetVersion("1.0.0"));
+        var descriptorB = new ModuleDescriptor(moduleB, "B", "Module B", new NuGetVersion("1.0.0"));
+
+        var mutableOrder = new List<ModuleIdentity> { moduleA, moduleB };
+        var mutableDescriptors = new Dictionary<ModuleIdentity, ModuleDescriptor>
+        {
+            { moduleA, descriptorA },
+            { moduleB, descriptorB }
+        };
+        var mutableModes = new Dictionary<ModuleIdentity, HostingMode>
+        {
+            { moduleA, HostingMode.Embedded },
+            { moduleB, HostingMode.Embedded }
+        };
+        var mutableProviders = new Dictionary<string, ModuleIdentity>
+        {
+            { "cache", moduleA }
+        };
+
+        // Act - construct plan from mutable collections
+        var plan = new CompositionPlan(mutableOrder, mutableDescriptors, mutableModes, mutableProviders);
+
+        // Mutate all original collections
+        mutableOrder.Clear();
+        mutableOrder.Add(moduleB);
+        mutableDescriptors.Remove(moduleA);
+        mutableModes[moduleA] = HostingMode.StandaloneService;
+        mutableProviders["cache"] = moduleB;
+        mutableProviders["database"] = moduleA;
+
+        // Assert - plan retains original values
+        Assert.Equal(2, plan.ExecutionOrder.Count);
+        Assert.Equal(moduleA, plan.ExecutionOrder[0]);
+        Assert.Equal(moduleB, plan.ExecutionOrder[1]);
+
+        Assert.Equal(2, plan.Descriptors.Count);
+        Assert.True(plan.Descriptors.ContainsKey(moduleA));
+        Assert.True(plan.Descriptors.ContainsKey(moduleB));
+
+        Assert.Equal(HostingMode.Embedded, plan.HostingModes[moduleA]);
+        Assert.Equal(HostingMode.Embedded, plan.HostingModes[moduleB]);
+
+        Assert.Single(plan.CapabilityProviders);
+        Assert.Equal(moduleA, plan.CapabilityProviders["cache"]);
+        Assert.False(plan.CapabilityProviders.ContainsKey("database"));
+    }
+
+    [Fact]
+    public void RequiredCapability_FiltersImmutability_MutatingInputDoesNotAffectStored()
+    {
+        // Arrange
+        var mutableFilters = new Dictionary<string, string>
+        {
+            { "region", "us-west" },
+            { "tier", "premium" }
+        };
+
+        var capability = new RequiredCapability("storage", isOptional: false, filters: mutableFilters);
+
+        // Act - mutate original filters
+        mutableFilters["region"] = "eu-central";
+        mutableFilters["tier"] = "basic";
+        mutableFilters.Clear();
+
+        // Assert - stored filters unchanged
+        Assert.Equal(2, capability.Filters.Count);
+        Assert.Equal("us-west", capability.Filters["region"]);
+        Assert.Equal("premium", capability.Filters["tier"]);
+    }
+
+    [Fact]
+    public void CompositionPlan_ExposedCollections_RejectMutationThroughInterfaces()
+    {
+        // Arrange
+        var moduleA = new ModuleIdentity("module-a");
+        var descriptorA = new ModuleDescriptor(moduleA, "A", "Module A", new NuGetVersion("1.0.0"));
+
+        var plan = new CompositionPlan(
+            new[] { moduleA },
+            new Dictionary<ModuleIdentity, ModuleDescriptor> { { moduleA, descriptorA } },
+            new Dictionary<ModuleIdentity, HostingMode> { { moduleA, HostingMode.Embedded } },
+            new Dictionary<string, ModuleIdentity> { { "cache", moduleA } });
+
+        // Act & Assert - ExecutionOrder: cannot cast to mutable list
+        if (plan.ExecutionOrder is IList<ModuleIdentity> mutableList)
+        {
+            Assert.True(mutableList.IsReadOnly, "ExecutionOrder should be read-only");
+            Assert.Throws<NotSupportedException>(() => mutableList.Add(new ModuleIdentity("intruder")));
+            Assert.Single(plan.ExecutionOrder); // Unchanged
+        }
+
+        // Act & Assert - Descriptors: FrozenDictionary rejects mutations
+        Assert.Throws<NotSupportedException>(() =>
+        {
+            if (plan.Descriptors is IDictionary<ModuleIdentity, ModuleDescriptor> dict)
+            {
+                dict[new ModuleIdentity("intruder")] = descriptorA;
+            }
+        });
+
+        // Act & Assert - HostingModes: FrozenDictionary rejects mutations
+        Assert.Throws<NotSupportedException>(() =>
+        {
+            if (plan.HostingModes is IDictionary<ModuleIdentity, HostingMode> dict)
+            {
+                dict[moduleA] = HostingMode.StandaloneService;
+            }
+        });
+
+        // Act & Assert - CapabilityProviders: FrozenDictionary rejects mutations
+        Assert.Throws<NotSupportedException>(() =>
+        {
+            if (plan.CapabilityProviders is IDictionary<string, ModuleIdentity> dict)
+            {
+                dict["database"] = moduleA;
+            }
+        });
+
+        // Final verification - all collections unchanged
+        Assert.Single(plan.ExecutionOrder);
+        Assert.Single(plan.Descriptors);
+        Assert.Single(plan.HostingModes);
+        Assert.Single(plan.CapabilityProviders);
+    }
 }

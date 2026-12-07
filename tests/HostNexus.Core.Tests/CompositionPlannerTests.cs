@@ -419,7 +419,7 @@ public class CompositionPlannerTests
     [Fact]
     public void CreatePlan_OptionalCapabilityPresent_CreatesCorrectDependency()
     {
-        // Arrange
+        // Arrange - register consumer FIRST to verify provider-first ordering
         var moduleA = new ModuleIdentity("module-a");
         var moduleB = new ModuleIdentity("module-b");
 
@@ -439,8 +439,8 @@ public class CompositionPlannerTests
 
         var registrations = new[]
         {
-            new ModuleRegistration(descriptorA, (s, c) => { }),
-            new ModuleRegistration(descriptorB, (s, c) => { })
+            new ModuleRegistration(descriptorB, (s, c) => { }), // Consumer registered first
+            new ModuleRegistration(descriptorA, (s, c) => { })  // Provider registered second
         };
 
         var planner = new CompositionPlanner();
@@ -452,6 +452,10 @@ public class CompositionPlannerTests
         Assert.Equal(2, plan.ExecutionOrder.Count);
         Assert.Equal(moduleA, plan.ExecutionOrder[0]);
         Assert.Equal(moduleB, plan.ExecutionOrder[1]);
+
+        // Assert - CapabilityProviders binding is correct
+        Assert.Contains("cache", plan.CapabilityProviders.Keys);
+        Assert.Equal(moduleA, plan.CapabilityProviders["cache"]);
     }
 
     [Fact]
@@ -538,5 +542,243 @@ public class CompositionPlannerTests
         var exception = Assert.Throws<ModuleCompositionException>(() => planner.CreatePlan(registrations));
         Assert.Contains("module-a", exception.Message);
         Assert.Contains("RemoteConsumer", exception.Message);
+    }
+
+    // Additional Immutability Tests
+
+    [Fact]
+    public void CreatePlan_ImmutableDependencies_MutatingInputDoesNotAffectPlan()
+    {
+        // Arrange
+        var moduleA = new ModuleIdentity("module-a");
+        var moduleB = new ModuleIdentity("module-b");
+        var mutableDependencies = new List<ModuleDependency>
+        {
+            new ModuleDependency(moduleB, VersionRange.All)
+        };
+
+        var descriptorA = new ModuleDescriptor(
+            moduleA,
+            "Module A",
+            "A",
+            new NuGetVersion("1.0.0"),
+            dependencies: mutableDependencies);
+
+        var descriptorB = new ModuleDescriptor(moduleB, "Module B", "B", new NuGetVersion("1.0.0"));
+
+        var planner = new CompositionPlanner();
+        var plan = planner.CreatePlan(new[]
+        {
+            new ModuleRegistration(descriptorA, (s, c) => { }),
+            new ModuleRegistration(descriptorB, (s, c) => { })
+        });
+
+        // Act - mutate original dependencies list
+        mutableDependencies.Clear();
+
+        // Assert - plan dependencies unchanged
+        var storedDescriptor = plan.Descriptors[moduleA];
+        Assert.Single(storedDescriptor.Dependencies);
+        Assert.Equal(moduleB, storedDescriptor.Dependencies[0].DependsOn);
+    }
+
+    [Fact]
+    public void CreatePlan_ImmutableProvidedCapabilities_MutatingInputDoesNotAffectPlan()
+    {
+        // Arrange
+        var identity = new ModuleIdentity("test");
+        var mutableCapabilities = new List<ProvidedCapability>
+        {
+            new ProvidedCapability("database")
+        };
+
+        var descriptor = new ModuleDescriptor(
+            identity,
+            "Test",
+            "Test module",
+            new NuGetVersion("1.0.0"),
+            providedCapabilities: mutableCapabilities);
+
+        var planner = new CompositionPlanner();
+        var plan = planner.CreatePlan(new[] { new ModuleRegistration(descriptor, (s, c) => { }) });
+
+        // Act - mutate original capabilities list
+        mutableCapabilities.Clear();
+
+        // Assert - plan capabilities unchanged
+        var storedDescriptor = plan.Descriptors[identity];
+        Assert.Single(storedDescriptor.ProvidedCapabilities);
+        Assert.Equal("database", storedDescriptor.ProvidedCapabilities[0].CapabilityId);
+    }
+
+    [Fact]
+    public void CreatePlan_ImmutableRequiredCapabilities_MutatingInputDoesNotAffectPlan()
+    {
+        // Arrange
+        var identity = new ModuleIdentity("test");
+        var mutableCapabilities = new List<RequiredCapability>
+        {
+            new RequiredCapability("cache", isOptional: true)
+        };
+
+        var descriptor = new ModuleDescriptor(
+            identity,
+            "Test",
+            "Test module",
+            new NuGetVersion("1.0.0"),
+            requiredCapabilities: mutableCapabilities);
+
+        var planner = new CompositionPlanner();
+        var plan = planner.CreatePlan(new[] { new ModuleRegistration(descriptor, (s, c) => { }) });
+
+        // Act - mutate original capabilities list
+        mutableCapabilities.Clear();
+
+        // Assert - plan capabilities unchanged
+        var storedDescriptor = plan.Descriptors[identity];
+        Assert.Single(storedDescriptor.RequiredCapabilities);
+        Assert.Equal("cache", storedDescriptor.RequiredCapabilities[0].CapabilityId);
+    }
+
+    [Fact]
+    public void CreatePlan_ImmutableSupportedHostingModes_MutatingInputDoesNotAffectPlan()
+    {
+        // Arrange
+        var identity = new ModuleIdentity("test");
+        var mutableModes = new HashSet<HostingMode> { HostingMode.Embedded };
+
+        var descriptor = new ModuleDescriptor(
+            identity,
+            "Test",
+            "Test module",
+            new NuGetVersion("1.0.0"),
+            supportedHostingModes: mutableModes);
+
+        var planner = new CompositionPlanner();
+        var plan = planner.CreatePlan(new[] { new ModuleRegistration(descriptor, (s, c) => { }) });
+
+        // Act - mutate original modes set
+        mutableModes.Add(HostingMode.StandaloneService);
+
+        // Assert - plan modes unchanged
+        var storedDescriptor = plan.Descriptors[identity];
+        Assert.Single(storedDescriptor.SupportedHostingModes);
+        Assert.Equal(HostingMode.Embedded, storedDescriptor.SupportedHostingModes.Single());
+    }
+
+    // Capability-Induced Cycle Test
+
+    [Fact]
+    public void CreatePlan_CapabilityInducedCycle_ThrowsWithCycleDetails()
+    {
+        // Arrange - A depends on B explicitly, B requires capability from C, C requires capability from A
+        var moduleA = new ModuleIdentity("module-a");
+        var moduleB = new ModuleIdentity("module-b");
+        var moduleC = new ModuleIdentity("module-c");
+
+        var descriptorA = new ModuleDescriptor(
+            moduleA,
+            "Module A",
+            "A",
+            new NuGetVersion("1.0.0"),
+            dependencies: new[] { new ModuleDependency(moduleB, VersionRange.All) },
+            providedCapabilities: new[] { new ProvidedCapability("auth") });
+
+        var descriptorB = new ModuleDescriptor(
+            moduleB,
+            "Module B",
+            "B",
+            new NuGetVersion("1.0.0"),
+            requiredCapabilities: new[] { new RequiredCapability("storage") });
+
+        var descriptorC = new ModuleDescriptor(
+            moduleC,
+            "Module C",
+            "C",
+            new NuGetVersion("1.0.0"),
+            providedCapabilities: new[] { new ProvidedCapability("storage") },
+            requiredCapabilities: new[] { new RequiredCapability("auth") });
+
+        var registrations = new[]
+        {
+            new ModuleRegistration(descriptorA, (s, c) => { }),
+            new ModuleRegistration(descriptorB, (s, c) => { }),
+            new ModuleRegistration(descriptorC, (s, c) => { })
+        };
+
+        var planner = new CompositionPlanner();
+
+        // Act & Assert - cycle: A → B (explicit) → C (via storage) → A (via auth)
+        var exception = Assert.Throws<ModuleCompositionException>(() => planner.CreatePlan(registrations));
+        Assert.Contains("cycle", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Version Boundary Tests
+
+    [Fact]
+    public void CreatePlan_ExcludedUpperBoundary_RejectsVersion()
+    {
+        // Arrange
+        var moduleA = new ModuleIdentity("module-a");
+        var moduleB = new ModuleIdentity("module-b");
+
+        // Module B v3.0.0 (excluded upper boundary)
+        var descriptorB = new ModuleDescriptor(moduleB, "Module B", "B", new NuGetVersion("3.0.0"));
+
+        // Module A requires B [2.0.0, 3.0.0) - 3.0.0 is excluded
+        var descriptorA = new ModuleDescriptor(
+            moduleA,
+            "Module A",
+            "A",
+            new NuGetVersion("1.0.0"),
+            dependencies: new[] { new ModuleDependency(moduleB, VersionRange.Parse("[2.0.0, 3.0.0)")) });
+
+        var registrations = new[]
+        {
+            new ModuleRegistration(descriptorA, (s, c) => { }),
+            new ModuleRegistration(descriptorB, (s, c) => { })
+        };
+
+        var planner = new CompositionPlanner();
+
+        // Act & Assert - should fail because 3.0.0 is not in [2.0.0, 3.0.0)
+        var exception = Assert.Throws<ModuleCompositionException>(() => planner.CreatePlan(registrations));
+        Assert.Contains("module-b", exception.Message);
+        Assert.Contains("3.0.0", exception.Message);
+    }
+
+    [Fact]
+    public void CreatePlan_JustBelowExcludedUpperBoundary_Succeeds()
+    {
+        // Arrange
+        var moduleA = new ModuleIdentity("module-a");
+        var moduleB = new ModuleIdentity("module-b");
+
+        // Module B v2.9.9 (just below excluded 3.0.0)
+        var descriptorB = new ModuleDescriptor(moduleB, "Module B", "B", new NuGetVersion("2.9.9"));
+
+        // Module A requires B [2.0.0, 3.0.0) - 2.9.9 is included
+        var descriptorA = new ModuleDescriptor(
+            moduleA,
+            "Module A",
+            "A",
+            new NuGetVersion("1.0.0"),
+            dependencies: new[] { new ModuleDependency(moduleB, VersionRange.Parse("[2.0.0, 3.0.0)")) });
+
+        var registrations = new[]
+        {
+            new ModuleRegistration(descriptorA, (s, c) => { }),
+            new ModuleRegistration(descriptorB, (s, c) => { })
+        };
+
+        var planner = new CompositionPlanner();
+
+        // Act
+        var plan = planner.CreatePlan(registrations);
+
+        // Assert - should succeed with B before A
+        Assert.Equal(2, plan.ExecutionOrder.Count);
+        Assert.Equal(moduleB, plan.ExecutionOrder[0]);
+        Assert.Equal(moduleA, plan.ExecutionOrder[1]);
     }
 }

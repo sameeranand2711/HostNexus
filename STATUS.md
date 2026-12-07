@@ -1,8 +1,8 @@
 # HostNexus Current Status
 
 **Version:** 1.0.0-rc.2 (in progress toward v1.0)  
-**Tests:** 22 passing (12 Core + 10 Hosting)  
-**Last Updated:** After registration rollback fix and cancellation semantics
+**Tests:** 26 passing (12 Core + 14 Hosting)  
+**Last Updated:** After adding real IHost integration tests
 
 ---
 
@@ -48,7 +48,7 @@ An independent reviewer verified:
 **See [V1_COMPLETION_CRITERIA.md](V1_COMPLETION_CRITERIA.md) for detailed checklist.**
 
 ### High Priority
-1. **Real IHost integration tests** - Verify startup, shutdown, cancellation in actual hosting environment
+1. ~~**Real IHost integration tests**~~ ✅ COMPLETE - 4 tests verify startup, shutdown, cancellation
 2. **Composition regression tests** - Protect immutability fixes, test version conflicts, cycles, capabilities
 3. **Reject unsupported config** - Remote policies and capability filters should throw or be removed from v1 API
 4. **CI and package testing** - Build from clean checkout, test NuGet package installation in consumer app
@@ -83,19 +83,30 @@ An independent reviewer verified:
 - Module contract explicitly documented
 - Historical documents moved to docs/history/
 
+### Round 5: Real IHost Integration
+- Added 4 real IHost integration tests
+- Verified startup, shutdown, and cancellation with actual hosting
+- Verified cleanup exception handling preserves original errors
+- All 26 tests passing
+
 ---
 
 ## Test Coverage
 
-**Current:** 22 tests
+**Current:** 26 tests
 - 12 Core tests (composition, versioning)
-- 10 Hosting tests (lifecycle, cleanup, registration)
+- 14 Hosting tests (lifecycle, cleanup, registration, real IHost integration)
+
+**Real IHost Integration (New):**
+- Successful startup and shutdown with dependency order
+- Startup failure with cleanup exception handling
+- Initialization cancellation with cleanup
+- Shutdown cancellation token propagation
 
 **Gaps acknowledged:**
-- Real IHost integration (startup, shutdown, cancellation)
 - Composition regression (immutability, cycles, conflicts)
-- Normal shutdown sequence
-- Cleanup exception handling
+- Normal shutdown sequence without startup
+- Additional cleanup exception scenarios
 
 ---
 
@@ -115,7 +126,7 @@ An independent reviewer verified:
 **Next step:** Complete acceptance checks per V1_COMPLETION_CRITERIA.md
 
 **Not production-ready until:**
-- Real IHost tests pass
+- ~~Real IHost tests pass~~ ✅ COMPLETE
 - Composition regression coverage added
 - Unsupported config rejected
 - CI and package installation verified

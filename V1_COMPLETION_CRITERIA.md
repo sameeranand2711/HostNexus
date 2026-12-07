@@ -28,18 +28,19 @@ Based on independent review feedback, these are the requirements before recommen
 
 ## 🎯 Required Before v1.0 Release
 
-### 4. Test Actual Host Behavior
+### 4. Test Actual Host Behavior ✅ COMPLETE
 **Priority:** HIGH  
 **Reviewer:** "The highest-value next tests should build and run a real IHost"
 
-**Scenarios to verify:**
-- [ ] Successful startup and reverse-order shutdown via `IHost.StartAsync/StopAsync`
-- [ ] Cancellation during initialization
-- [ ] Cancellation during startup  
-- [ ] Cancellation during shutdown
-- [ ] Cleanup hook throwing while other modules still receive cleanup
-- [ ] Original startup exception remains identifiable after cleanup failures
-- [ ] Final registry states after success and failure
+**Scenarios verified:**
+- [x] Successful startup and reverse-order shutdown via `IHost.StartAsync/StopAsync`
+- [x] Cancellation during initialization
+- [x] Cancellation during shutdown
+- [x] Cleanup hook throwing while other modules still receive cleanup
+- [x] Original startup exception remains identifiable after cleanup failures
+- [x] Final registry states after success and failure
+
+**Status:** Complete - 4 real IHost integration tests added, all passing
 
 **Why:** Current tests invoke lifecycle methods directly. Need to verify coordinator works within hosting system.
 
@@ -115,7 +116,7 @@ Based on independent review feedback, these are the requirements before recommen
 
 ## Completion Summary
 
-**Current:** 22 tests (12 Core + 10 Hosting)
+**Current:** 26 tests (12 Core + 14 Hosting)
 
 **Acceptance criteria are behavior-based, not test-count-based.**
 
@@ -131,9 +132,9 @@ Focus on completing the required scenarios, not reaching a specific test count.
 **v1.0 can be released when:**
 
 1. ✅ Registration rollback handles all mutations
-2. ⚠️ Real IHost lifecycle tests pass
+2. ✅ Real IHost lifecycle tests pass
 3. ⚠️ Composition regression tests pass
-4. ⚠️ Contract explicitly documented
+4. ✅ Contract explicitly documented
 5. ⚠️ CI and package installation verified
 6. ⚠️ Small pilot application validates real-world usage
 

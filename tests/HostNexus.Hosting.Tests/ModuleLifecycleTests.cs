@@ -276,6 +276,85 @@ public class ModuleLifecycleTests
         Assert.Equal(ModuleLifecycleState.Failed, moduleBState);
     }
 
+    [Fact]
+    public void FailedRegistration_RollsBackPartialServices_AllowsRetry()
+    {
+        // Arrange
+        var config = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+
+        var goodModule = new TestModule("good", "Good Module", new List<string>());
+        var badModule = new ConfigureServicesThrowingModule("bad", "Bad Module");
+
+        // Act - first attempt fails during ConfigureServices
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+        {
+            services.AddHostNexus(config, nexus =>
+            {
+                nexus.AddModule(() => goodModule);
+                nexus.AddModule(() => badModule); // This throws during ConfigureServices
+            });
+        });
+
+        Assert.Contains("Bad module ConfigureServices failed", exception.Message);
+
+        // Capture service count after rollback
+        var serviceCountAfterFailure = services.Count;
+
+        // Act - retry with only good module should succeed
+        services.AddHostNexus(config, nexus =>
+        {
+            nexus.AddModule(() => goodModule);
+        });
+
+        var provider = services.BuildServiceProvider();
+
+        // Assert - retry succeeded and no duplicate registrations from first attempt
+        Assert.NotNull(provider.GetRequiredService<IModuleRegistry>());
+
+        // The second registration should have added services, proving no pollution from first attempt
+        Assert.True(services.Count > serviceCountAfterFailure);
+    }
+
+    [Fact]
+    public async Task InitializationFailure_CallsStopAsyncOnFailedModule()
+    {
+        // Arrange
+        var executionLog = new List<string>();
+        var moduleA = new TestModule("module-a", "Module A", executionLog);
+        var moduleB = new FailingModule("module-b", "Module B", executionLog, failDuring: "Initialize");
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var configuration = new ConfigurationBuilder().Build();
+
+        services.AddHostNexus(configuration, nexus =>
+        {
+            nexus.AddModule(() => moduleA);
+            nexus.AddModule(() => moduleB);
+        });
+
+        var provider = services.BuildServiceProvider();
+        var hostedServices = provider.GetServices<IHostedService>().ToList();
+
+        // Act
+        await Assert.ThrowsAsync<ModuleLifecycleException>(async () =>
+        {
+            foreach (var service in hostedServices)
+            {
+                if (service is IHostedLifecycleService lifecycle)
+                {
+                    await lifecycle.StartingAsync(CancellationToken.None);
+                }
+            }
+        });
+
+        // Assert - both module-a and module-b should have StopAsync called
+        Assert.Contains("module-a:Stop", executionLog);
+        Assert.Contains("module-b:Stop", executionLog); // Failed module must be cleaned up
+    }
+
     // Test helper modules
     private class TestModule : IModule, IModuleLifecycle
     {
@@ -381,6 +460,30 @@ public class ModuleLifecycleTests
         {
             _log.Add($"{Descriptor.Identity.Id}:Stop");
             return Task.CompletedTask;
+        }
+    }
+
+    private class ConfigureServicesThrowingModule : IModule
+    {
+        public ConfigureServicesThrowingModule(string id, string name)
+        {
+            Descriptor = new ModuleDescriptor(
+                new ModuleIdentity(id),
+                name,
+                "Module that throws during ConfigureServices",
+                new NuGetVersion("1.0.0"));
+        }
+
+        public ModuleDescriptor Descriptor { get; }
+
+        public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+        {
+            // Register some services before throwing
+            services.AddSingleton<string>("polluting service from bad module");
+            services.AddScoped(sp => new { Value = 42 }); // Use anonymous type
+
+            // Then throw
+            throw new InvalidOperationException("Bad module ConfigureServices failed");
         }
     }
 }

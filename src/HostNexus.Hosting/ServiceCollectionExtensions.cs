@@ -44,6 +44,9 @@ public static class ServiceCollectionExtensions
             throw new InvalidOperationException("HostNexus has already been registered in this service collection.");
         }
 
+        // Capture initial state to enable rollback on failure
+        var initialCount = services.Count;
+
         var builder = new HostNexusBuilder(services, configuration);
 
         try
@@ -56,7 +59,13 @@ public static class ServiceCollectionExtensions
         }
         catch
         {
-            // Don't add marker on failure - allow retry
+            // Rollback: remove all services added during failed registration
+            // This prevents partial registration from polluting subsequent retries
+            while (services.Count > initialCount)
+            {
+                services.RemoveAt(services.Count - 1);
+            }
+
             throw;
         }
 

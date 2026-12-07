@@ -649,6 +649,36 @@ public class ModuleLifecycleTests
     }
 
     [Fact]
+    public async Task RealHost_StartupCancellation_TriggersCleanupAndPreservesCancellation()
+    {
+        // Arrange
+        var executionLog = new List<string>();
+        using var cts = new CancellationTokenSource();
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddHostNexus(builder.Configuration, nexus =>
+        {
+            nexus.AddModule(() => new LoggingModule("cancel", executionLog, cancelDuringStart: cts));
+        });
+
+        using var host = builder.Build();
+
+        // Act & Assert
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        {
+            await host.StartAsync(cts.Token);
+        });
+
+        // Cleanup executed (module was initialized before StartAsync was canceled)
+        Assert.Contains("cancel:init", executionLog);
+        Assert.Contains("cancel:stop", executionLog);
+
+        // State reflects cancellation as failure
+        var registry = host.Services.GetRequiredService<IModuleRegistry>();
+        Assert.Equal(ModuleLifecycleState.Failed, registry.GetState(new ModuleIdentity("cancel")));
+    }
+
+    [Fact]
     public async Task RealHost_ShutdownCancellation_ModulesReceiveCanceledToken()
     {
         // Arrange
@@ -681,6 +711,7 @@ public class ModuleLifecycleTests
         private readonly bool _failStart;
         private readonly bool _failStop;
         private readonly CancellationTokenSource? _cancelDuringInit;
+        private readonly CancellationTokenSource? _cancelDuringStart;
 
         public ModuleDescriptor Descriptor { get; }
 
@@ -690,12 +721,14 @@ public class ModuleLifecycleTests
             string? dependsOn = null,
             bool failStart = false,
             bool failStop = false,
-            CancellationTokenSource? cancelDuringInit = null)
+            CancellationTokenSource? cancelDuringInit = null,
+            CancellationTokenSource? cancelDuringStart = null)
         {
             _log = log;
             _failStart = failStart;
             _failStop = failStop;
             _cancelDuringInit = cancelDuringInit;
+            _cancelDuringStart = cancelDuringStart;
 
             var dependencies = dependsOn != null
                 ? new[] { new ModuleDependency(new ModuleIdentity(dependsOn), VersionRange.All) }
@@ -727,6 +760,11 @@ public class ModuleLifecycleTests
         public Task StartAsync(CancellationToken cancellationToken)
         {
             _log.Add(Descriptor.Identity.Id + ":start");
+            if (_cancelDuringStart != null)
+            {
+                _cancelDuringStart.Cancel();
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             if (_failStart)
             {
                 throw new InvalidOperationException("original startup failure");

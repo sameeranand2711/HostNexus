@@ -1,6 +1,6 @@
 <Solution>
-  <Folder Name="/examples/">
-    <Project Path="examples/HostNexus.Example/HostNexus.Example.csproj" />
+  <Folder Name="/samples/">
+    <Project Path="samples/HostNexus.Example/HostNexus.Example.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/HostNexus.Abstractions/HostNexus.Abstractions.csproj" />

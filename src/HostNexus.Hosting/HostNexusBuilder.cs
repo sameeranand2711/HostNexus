@@ -74,18 +74,20 @@ public sealed class HostNexusBuilder
 
         // Create and register the lifecycle registry
         var lifecycleRegistry = new ModuleLifecycleRegistry();
+        var enabledInstances = new Dictionary<ModuleIdentity, IModule>();
         foreach (var identity in plan.ExecutionOrder)
         {
             if (_moduleInstances.TryGetValue(identity, out var module))
             {
                 var lifecycle = module as IModuleLifecycle;
                 lifecycleRegistry.Register(identity, lifecycle);
+                enabledInstances[identity] = module;
             }
         }
         _services.AddSingleton(lifecycleRegistry);
 
-        // Register module instance provider for endpoint mapping
-        _services.AddSingleton<IModuleInstanceProvider>(new ModuleInstanceProvider(_moduleInstances));
+        // Register module instance provider for endpoint mapping (only enabled modules)
+        _services.AddSingleton<IModuleInstanceProvider>(new ModuleInstanceProvider(enabledInstances));
 
         _services.AddHostedService<ModuleLifecycleCoordinator>();
 

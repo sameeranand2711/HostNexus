@@ -51,7 +51,7 @@ Make your module class implement `IModuleLifecycle` directly.
 
 ---
 
-## Remote Availability Configuration (Issue #4)
+## Remote Availability Configuration (Issue #1)
 
 **Status:** Not supported in v1.0 - actively rejected during composition
 
@@ -90,7 +90,7 @@ Until v1.1.0, remote module availability must be verified externally before star
 
 ---
 
-## Capability Filtering (Issue #5)
+## Capability Filtering (Issue #2)
 
 **Status:** Not supported in v1.0 - actively rejected during composition
 
@@ -138,7 +138,7 @@ moduleC requires: payment-processing { provider: "stripe" }
 
 ---
 
-## StandaloneService Hosting Mode (Issue #4 related)
+## StandaloneService Hosting Mode (Issue #3)
 
 **Status:** Defined but not differentiated from Embedded
 

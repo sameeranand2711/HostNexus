@@ -1,4 +1,5 @@
 using HostNexus.Abstractions;
+using System.Collections.Frozen;
 
 namespace HostNexus.Core;
 
@@ -15,17 +16,17 @@ public sealed class CompositionPlan
     /// <summary>
     /// Gets the descriptors for all modules in the plan.
     /// </summary>
-    public IReadOnlyDictionary<ModuleIdentity, ModuleDescriptor> Descriptors { get; }
+    public FrozenDictionary<ModuleIdentity, ModuleDescriptor> Descriptors { get; }
 
     /// <summary>
     /// Gets the hosting mode for each module.
     /// </summary>
-    public IReadOnlyDictionary<ModuleIdentity, HostingMode> HostingModes { get; }
+    public FrozenDictionary<ModuleIdentity, HostingMode> HostingModes { get; }
 
     /// <summary>
     /// Gets the resolved capability providers for each required capability.
     /// </summary>
-    public IReadOnlyDictionary<string, ModuleIdentity> CapabilityProviders { get; }
+    public FrozenDictionary<string, ModuleIdentity> CapabilityProviders { get; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CompositionPlan"/> class.
@@ -36,9 +37,9 @@ public sealed class CompositionPlan
         IReadOnlyDictionary<ModuleIdentity, HostingMode> hostingModes,
         IReadOnlyDictionary<string, ModuleIdentity> capabilityProviders)
     {
-        ExecutionOrder = executionOrder ?? throw new ArgumentNullException(nameof(executionOrder));
-        Descriptors = descriptors ?? throw new ArgumentNullException(nameof(descriptors));
-        HostingModes = hostingModes ?? throw new ArgumentNullException(nameof(hostingModes));
-        CapabilityProviders = capabilityProviders ?? throw new ArgumentNullException(nameof(capabilityProviders));
+        ExecutionOrder = executionOrder?.ToList().AsReadOnly() ?? throw new ArgumentNullException(nameof(executionOrder));
+        Descriptors = descriptors?.ToFrozenDictionary() ?? throw new ArgumentNullException(nameof(descriptors));
+        HostingModes = hostingModes?.ToFrozenDictionary() ?? throw new ArgumentNullException(nameof(hostingModes));
+        CapabilityProviders = capabilityProviders?.ToFrozenDictionary() ?? throw new ArgumentNullException(nameof(capabilityProviders));
     }
 }

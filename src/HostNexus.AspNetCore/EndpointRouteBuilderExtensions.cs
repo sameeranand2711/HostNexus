@@ -1,3 +1,4 @@
+using System;
 using HostNexus.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -29,10 +30,36 @@ public static class EndpointRouteBuilderExtensions
             throw new InvalidOperationException("HostNexus has not been registered. Call AddHostNexus first.");
         }
 
-        var contributors = endpoints.ServiceProvider.GetServices<IEndpointContributor>();
-        foreach (var contributor in contributors)
+        // Get module instances via IModuleInstanceProvider (from HostNexus.Hosting)
+        var providerType = Type.GetType("HostNexus.Hosting.IModuleInstanceProvider, HostNexus.Hosting");
+        if (providerType == null)
         {
-            contributor.MapEndpoints(endpoints);
+            throw new InvalidOperationException("IModuleInstanceProvider not found. Ensure HostNexus.Hosting is referenced.");
+        }
+
+        var provider = endpoints.ServiceProvider.GetService(providerType);
+        if (provider == null)
+        {
+            throw new InvalidOperationException("Module instance provider not registered. Call AddHostNexus first.");
+        }
+
+        // Get all module instances and invoke IEndpointContributor.MapEndpoints on each
+        var getAllMethod = providerType.GetMethod("GetAllInstances");
+        if (getAllMethod == null)
+        {
+            throw new InvalidOperationException("IModuleInstanceProvider.GetAllInstances method not found.");
+        }
+
+        var modules = getAllMethod.Invoke(provider, null) as IEnumerable<object>;
+        if (modules != null)
+        {
+            foreach (var module in modules)
+            {
+                if (module is IEndpointContributor contributor)
+                {
+                    contributor.MapEndpoints(endpoints);
+                }
+            }
         }
 
         return endpoints;

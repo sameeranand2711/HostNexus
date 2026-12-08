@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, feature/** ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        global-json-file: global.json
+
+    - name: Restore dependencies
+      run: dotnet restore HostNexus.slnx
+
+    - name: Build
+      run: dotnet build HostNexus.slnx --configuration Release --no-restore
+
+    - name: Test
+      run: dotnet test HostNexus.slnx --configuration Release --no-build --no-restore --logger trx --results-directory artifacts/test-results
+
+    - name: Upload test results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: test-results-${{ matrix.os }}
+        path: artifacts/test-results
+
+    - name: Pack
+      run: dotnet pack HostNexus.slnx --configuration Release --no-build --no-restore --output artifacts/packages
+
+    - name: Test NuGet packages (Ubuntu)
+      if: matrix.os == 'ubuntu-latest'
+      run: bash tests/integration/run-package-test.sh
+
+    - name: Test NuGet packages (Windows)
+      if: matrix.os == 'windows-latest'
+      run: powershell -File tests/integration/run-package-test.ps1
+
+    - name: Upload packages
+      uses: actions/upload-artifact@v4
+      with:
+        name: packages-${{ matrix.os }}
+        path: artifacts/packages

@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace HostNexus.Abstractions;
 
 /// <summary>
@@ -18,7 +20,7 @@ public sealed class RequiredCapability
     /// <summary>
     /// Gets filtering criteria for selecting a provider.
     /// </summary>
-    public IReadOnlyDictionary<string, string> Filters { get; }
+    public FrozenDictionary<string, string> Filters { get; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RequiredCapability"/> class.
@@ -35,6 +37,6 @@ public sealed class RequiredCapability
 
         CapabilityId = capabilityId;
         IsOptional = isOptional;
-        Filters = filters ?? new Dictionary<string, string>();
+        Filters = filters?.ToFrozenDictionary() ?? FrozenDictionary<string, string>.Empty;
     }
 }

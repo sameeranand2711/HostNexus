@@ -24,7 +24,11 @@ internal sealed class ModuleRegistry : IModuleRegistry
 
     public ModuleLifecycleState GetState(ModuleIdentity identity)
     {
-        return _states.TryGetValue(identity, out var state) ? state : ModuleLifecycleState.Registered;
+        if (!_states.TryGetValue(identity, out var state))
+        {
+            throw new ArgumentException($"Module '{identity}' is not registered.", nameof(identity));
+        }
+        return state;
     }
 
     public IReadOnlyList<ModuleIdentity> GetModules()
@@ -34,11 +38,19 @@ internal sealed class ModuleRegistry : IModuleRegistry
 
     public ModuleDescriptor? GetDescriptor(ModuleIdentity identity)
     {
+        if (!_plan.Descriptors.ContainsKey(identity))
+        {
+            throw new ArgumentException($"Module '{identity}' is not registered.", nameof(identity));
+        }
         return _plan.Descriptors.TryGetValue(identity, out var descriptor) ? descriptor : null;
     }
 
     public HostingMode GetHostingMode(ModuleIdentity identity)
     {
+        if (!_plan.HostingModes.ContainsKey(identity))
+        {
+            throw new ArgumentException($"Module '{identity}' is not registered.", nameof(identity));
+        }
         return _plan.HostingModes.TryGetValue(identity, out var mode) ? mode : HostingMode.Embedded;
     }
 

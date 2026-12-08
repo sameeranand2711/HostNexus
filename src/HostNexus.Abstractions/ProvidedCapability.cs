@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace HostNexus.Abstractions;
 
 /// <summary>
@@ -13,7 +15,7 @@ public sealed class ProvidedCapability
     /// <summary>
     /// Gets additional metadata about the capability.
     /// </summary>
-    public IReadOnlyDictionary<string, string> Metadata { get; }
+    public FrozenDictionary<string, string> Metadata { get; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProvidedCapability"/> class.
@@ -28,6 +30,6 @@ public sealed class ProvidedCapability
         }
 
         CapabilityId = capabilityId;
-        Metadata = metadata ?? new Dictionary<string, string>();
+        Metadata = metadata?.ToFrozenDictionary() ?? FrozenDictionary<string, string>.Empty;
     }
 }

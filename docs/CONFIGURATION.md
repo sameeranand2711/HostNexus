@@ -88,7 +88,7 @@ Use environment-specific files to control modules per environment:
         "Mode": "Embedded"
       },
       "inventory": {
-        "Mode": "RemoteConsumer"
+        "Mode": "Remote"
       }
     }
   }
@@ -98,7 +98,7 @@ Use environment-specific files to control modules per environment:
 | Mode | Description | Status |
 |------|-------------|--------|
 | `Embedded` | Module runs in-process | ✅ Supported |
-| `RemoteConsumer` | Module is a client to a remote service | ✅ Supported |
+| `Remote` | Module is a client to a remote service | ✅ Supported |
 | `StandaloneService` | Module runs as a separate service | ❌ Planned for v1.2 |
 
 ---

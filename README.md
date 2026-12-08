@@ -336,7 +336,7 @@ HostNexus v1.0 has three planned limitations:
 1. **Module lifecycle pattern** - Lifecycle hooks must be on the module instance (not via DI)
 2. **Remote availability probing** - API defined but not implemented (planned v1.1)
 3. **Capability filtering** - Basic matching works; filters not supported (planned v1.1)
-4. **Standalone service hosting** - Only Embedded and RemoteConsumer modes (planned v1.2)
+4. **Standalone service hosting** - Only Embedded and Remote modes (planned v1.2)
 
 Each limitation has documented workarounds. [📖 Full details](docs/KNOWN_LIMITATIONS.md)
 

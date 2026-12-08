@@ -66,7 +66,7 @@ Make your module class implement `IModuleLifecycle` directly.
 - **Validation enforced:** Any availability policy other than `RegistrationOnly` will fail composition with a clear error
 - **Validation enforced:** Explicitly configured `Endpoint` values will fail composition
 - **Validation enforced:** Explicitly configured `ProbeTimeoutMs` values will fail composition
-- Remote modules (HostingMode.RemoteConsumer) skip lifecycle execution
+- Remote modules (HostingMode.Remote) skip lifecycle execution
 - Only `AvailabilityPolicy = "RegistrationOnly"` is supported
 
 **Error Messages:**
@@ -193,7 +193,7 @@ For users who discover these limitations:
 
 3. **If you need standalone services:**
    - Run modules in separate processes manually
-   - Use HostingMode.RemoteConsumer to consume them
+   - Use HostingMode.Remote to consume them
    - Wait for v1.2.0 for automatic standalone hosting
 
 ---
